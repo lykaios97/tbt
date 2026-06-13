@@ -50,6 +50,13 @@ class BacktestResult:
         return (self.final_value - self.initial_value) / self.initial_value
 
     @property
+    def annualised_return(self) -> float:
+        n_days = len(self.equity_curve)
+        if n_days < 2:
+            return 0.0
+        return (1 + self.total_return) ** (252 / n_days) - 1
+
+    @property
     def win_rate(self) -> float:
         wins = sum(1 for t in self.trades if t.pnl > 0)
         return wins / len(self.trades) if self.trades else 0.0
@@ -71,15 +78,88 @@ class BacktestResult:
             return 0.0
         return (daily_returns.mean() / daily_returns.std()) * (252 ** 0.5)
 
+    @property
+    def calmar_ratio(self) -> float:
+        """Annualised return / max drawdown. Higher = better risk-adjusted return."""
+        if self.max_drawdown == 0:
+            return float("inf")
+        return self.annualised_return / self.max_drawdown
+
+    @property
+    def max_consecutive_losses(self) -> int:
+        """Longest losing streak — key loss metric."""
+        max_streak = streak = 0
+        for t in self.trades:
+            if t.pnl <= 0:
+                streak += 1
+                max_streak = max(max_streak, streak)
+            else:
+                streak = 0
+        return max_streak
+
+    @property
+    def worst_trade_pct(self) -> float:
+        """Worst single trade as a % loss."""
+        if not self.trades:
+            return 0.0
+        return min(t.pnl_pct for t in self.trades)
+
+    @property
+    def avg_loss(self) -> float:
+        """Average dollar loss per losing trade."""
+        losses = [t.pnl for t in self.trades if t.pnl < 0]
+        return sum(losses) / len(losses) if losses else 0.0
+
+    @property
+    def avg_win(self) -> float:
+        wins = [t.pnl for t in self.trades if t.pnl > 0]
+        return sum(wins) / len(wins) if wins else 0.0
+
+    @property
+    def recovery_days(self) -> int:
+        """Longest number of consecutive days spent below a previous equity peak."""
+        if self.equity_curve.empty:
+            return 0
+        peak = self.equity_curve.cummax()
+        underwater = self.equity_curve < peak
+        max_streak = streak = 0
+        for u in underwater:
+            if u:
+                streak += 1
+                max_streak = max(max_streak, streak)
+            else:
+                streak = 0
+        return max_streak
+
+    @property
+    def time_in_market_pct(self) -> float:
+        """Fraction of bars we held a position (vs sitting in cash)."""
+        if not self.trades or self.equity_curve.empty:
+            return 0.0
+        n_total = len(self.equity_curve)
+        n_in = sum(
+            max(0, (pd.Timestamp(t.exit_date) - pd.Timestamp(t.entry_date)).days)
+            for t in self.trades if t.exit_date
+        )
+        return min(1.0, n_in / n_total)
+
     def summary(self) -> str:
         lines = [
             "=" * 50,
-            f"Trades:          {len(self.trades)}",
-            f"Win rate:        {self.win_rate:.1%}",
-            f"Total return:    {self.total_return:.2%}",
-            f"Max drawdown:    {self.max_drawdown:.2%}",
-            f"Sharpe ratio:    {self.sharpe_ratio:.2f}",
-            f"Final value:     ${self.final_value:,.2f}",
+            f"Trades:             {len(self.trades)}",
+            f"Win rate:           {self.win_rate:.1%}",
+            f"--- Loss metrics (primary) ---",
+            f"Max drawdown:       {self.max_drawdown:.2%}",
+            f"Worst trade:        {self.worst_trade_pct:.2%}",
+            f"Max losing streak:  {self.max_consecutive_losses}",
+            f"Avg loss per trade: ${self.avg_loss:,.2f}",
+            f"Longest underwater: {self.recovery_days} days",
+            f"--- Return metrics (secondary) ---",
+            f"Total return:       {self.total_return:.2%}",
+            f"Annualised return:  {self.annualised_return:.2%}",
+            f"Sharpe ratio:       {self.sharpe_ratio:.2f}",
+            f"Calmar ratio:       {self.calmar_ratio:.2f}",
+            f"Final value:        ${self.final_value:,.2f}",
             "=" * 50,
         ]
         return "\n".join(lines)
