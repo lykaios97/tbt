@@ -207,17 +207,20 @@ def run_backtest(
             if peak_price_in_trade > position.entry_price * (1 + trailing_stop_trigger_pct):
                 trailing_stop = peak_price_in_trade * (1 - trailing_stop_pct)
 
-            effective_stop = position.stop_price
-            if trailing_stop and trailing_stop > effective_stop:
+            effective_stop = position.stop_price  # may be None for allocation-based strategies
+            if trailing_stop and (effective_stop is None or trailing_stop > effective_stop):
                 effective_stop = trailing_stop
 
-            if low <= effective_stop:
+            if effective_stop is not None and low <= effective_stop:
                 exit_price = effective_stop * (1 - cfg.slippage_pct)
                 pnl = (exit_price - position.entry_price) * position.shares
                 cash += exit_price * position.shares
                 position.exit_date = str(date.date())
                 position.exit_price = exit_price
-                position.exit_reason = "trailing-stop" if (trailing_stop and trailing_stop > position.stop_price) else "stop-loss"
+                is_trailing = trailing_stop is not None and (
+                    position.stop_price is None or trailing_stop > position.stop_price
+                )
+                position.exit_reason = "trailing-stop" if is_trailing else "stop-loss"
                 position.pnl = pnl
                 trades.append(position)
                 position = None
@@ -245,15 +248,20 @@ def run_backtest(
             atr = row.get("ATR", exec_price * 0.01)
             if pd.isna(atr):
                 atr = exec_price * 0.01
-            stop = signal.stop_price if signal.stop_price else stop_from_atr(exec_price, atr, cfg)
 
-            total_account = cash  # only cash available (one position at a time)
-            shares = position_size(total_account, exec_price, stop, cfg)
-            if shares <= 0:
-                continue
-            cost = exec_price * shares
-            if cost > cash:
-                shares = int(cash / exec_price)
+            if signal.allocation_pct is not None:
+                # Allocation-based sizing: invest a fixed fraction of account
+                shares = int(cash * signal.allocation_pct / exec_price)
+                stop = signal.stop_price  # may be None — strategy relies on SELL signal
+            else:
+                stop = signal.stop_price if signal.stop_price else stop_from_atr(exec_price, atr, cfg)
+                shares = position_size(cash, exec_price, stop, cfg)
+                if shares <= 0:
+                    continue
+                cost = exec_price * shares
+                if cost > cash:
+                    shares = int(cash / exec_price)
+
             if shares <= 0:
                 continue
 

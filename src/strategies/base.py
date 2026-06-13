@@ -23,8 +23,10 @@ class Signal(Enum):
 class TradeSignal:
     signal: Signal
     reason: str = ""
-    stop_price: Optional[float] = None   # required with BUY signals
-    target_price: Optional[float] = None # optional profit target
+    stop_price: Optional[float] = None    # if None, no hard stop — rely on SELL signal
+    target_price: Optional[float] = None
+    allocation_pct: Optional[float] = None  # if set, invest this fraction of account (0.0-1.0)
+                                             # overrides ATR-based position sizing
 
 
 class BaseStrategy(ABC):
