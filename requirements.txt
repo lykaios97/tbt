@@ -1,0 +1,20 @@
+# Market data
+yfinance>=0.2.40
+
+# Data manipulation
+pandas>=2.2.0
+numpy>=1.26.0
+
+# Visualisation
+matplotlib>=3.8.0
+plotly>=5.20.0
+
+# Interactive notebooks
+jupyter>=1.0.0
+ipykernel>=6.29.0
+
+# Progress bars
+tqdm>=4.66.0
+
+# Optional: faster dataframes
+# polars>=0.20.0
