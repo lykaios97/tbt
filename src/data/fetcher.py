@@ -45,7 +45,7 @@ def fetch_ohlcv(
         print(f"[fetcher] Loaded {ticker} from cache ({len(df)} rows)")
         return df
 
-    print(f"[fetcher] Downloading {ticker} {start} → {safe_end} ({interval}) ...")
+    print(f"[fetcher] Downloading {ticker} {start} to {safe_end} ({interval}) ...")
     raw = yf.download(ticker, start=start, end=safe_end, interval=interval, auto_adjust=True, progress=False)
 
     if raw.empty:

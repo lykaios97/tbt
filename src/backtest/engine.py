@@ -4,8 +4,10 @@ Simple event-driven backtesting engine.
 Simulates trading one bar at a time on daily data.
 Handles: position opening/closing, stop-losses, trailing stops, slippage.
 
-This is deliberately simple — it correctly handles the most important mechanics
-without the complexity of multi-asset or intraday simulation.
+Key design:
+  - Tracks cash and position value SEPARATELY to avoid double-counting gains.
+  - Uses next-bar open for fills to prevent look-ahead bias.
+  - Stop-loss is tested against the bar's Low (worst-case intraday fill).
 """
 
 from dataclasses import dataclass, field
@@ -67,7 +69,6 @@ class BacktestResult:
         daily_returns = self.equity_curve.pct_change().dropna()
         if daily_returns.std() == 0:
             return 0.0
-        # Annualise: ~252 trading days per year
         return (daily_returns.mean() / daily_returns.std()) * (252 ** 0.5)
 
     def summary(self) -> str:
@@ -89,85 +90,94 @@ def run_backtest(
     strategy: BaseStrategy,
     initial_capital: float = 10_000.0,
     config: RiskConfig = None,
-    trailing_stop_trigger_pct: float = 0.03,  # activate trailing stop after +3%
-    trailing_stop_pct: float = 0.015,          # trail at 1.5% below peak
+    trailing_stop_trigger_pct: float = 0.03,
+    trailing_stop_pct: float = 0.015,
 ) -> BacktestResult:
     """
     Run strategy on df and return a BacktestResult.
 
     df must already contain all indicator columns (use add_all_indicators).
-    Uses next-bar open for execution to avoid look-ahead bias.
     """
     cfg = config or RiskConfig()
-    account = AccountState(initial_value=initial_capital, config=cfg)
-    equity = {}
-    trades: list[Trade] = []
 
+    # Track cash and position separately to avoid mark-to-market double-counting
+    cash = initial_capital
     position: Optional[Trade] = None
     peak_price_in_trade: float = 0.0
+
+    equity: dict = {}
+    trades: list[Trade] = []
 
     rows = list(df.iterrows())
 
     for i, (date, row) in enumerate(rows):
-        account.new_day()
+        close = row["Close"]
+        low = row["Low"]
 
-        # Check circuit breakers
-        ok, reason = account.can_trade()
+        # --- Mark-to-market ---
+        position_value = (close * position.shares) if position is not None else 0.0
+        account_value = cash + position_value
 
-        # Mark-to-market open position
+        # --- Stop-loss and trailing-stop checks (before signal) ---
         if position is not None:
-            mark_price = row["Close"]
-            current_value = account.current_value - (position.entry_price * position.shares) + (mark_price * position.shares)
-            account.update(current_value)
+            if close > peak_price_in_trade:
+                peak_price_in_trade = close
 
-            # Trailing stop logic
-            if mark_price > peak_price_in_trade:
-                peak_price_in_trade = mark_price
-            trailing_stop = peak_price_in_trade * (1 - trailing_stop_pct) if peak_price_in_trade > position.entry_price * (1 + trailing_stop_trigger_pct) else None
+            trailing_stop = None
+            if peak_price_in_trade > position.entry_price * (1 + trailing_stop_trigger_pct):
+                trailing_stop = peak_price_in_trade * (1 - trailing_stop_pct)
 
-            # Hard stop-loss (use Low of day as worst case fill)
             effective_stop = position.stop_price
             if trailing_stop and trailing_stop > effective_stop:
                 effective_stop = trailing_stop
 
-            if row["Low"] <= effective_stop:
+            if low <= effective_stop:
                 exit_price = effective_stop * (1 - cfg.slippage_pct)
+                pnl = (exit_price - position.entry_price) * position.shares
+                cash += exit_price * position.shares
                 position.exit_date = str(date.date())
                 position.exit_price = exit_price
-                position.exit_reason = "stop-loss" if effective_stop == position.stop_price else "trailing-stop"
-                position.pnl = (exit_price - position.entry_price) * position.shares
+                position.exit_reason = "trailing-stop" if (trailing_stop and trailing_stop > position.stop_price) else "stop-loss"
+                position.pnl = pnl
                 trades.append(position)
-                account.update(account.current_value + (exit_price - mark_price) * position.shares)
                 position = None
                 peak_price_in_trade = 0.0
+                account_value = cash
 
-        else:
-            account.update(account.current_value)
+        # Record equity AFTER stops
+        equity[date] = cash + (close * position.shares if position else 0)
 
-        equity[date] = account.current_value
-
-        if not ok:
+        # --- Circuit breakers ---
+        drawdown = (max(equity.values()) - equity[date]) / max(equity.values()) if equity else 0.0
+        if drawdown >= cfg.max_drawdown:
             continue
 
-        # Get signal
+        # --- Strategy signal ---
         signal = strategy.generate_signal(row, position is not None)
 
-        # Execute next bar (use next row's open to avoid look-ahead)
+        # --- Execute on next bar's open ---
         if signal.signal == Signal.BUY and position is None:
             if i + 1 >= len(rows):
                 continue
             next_date, next_row = rows[i + 1]
             exec_price = next_row["Open"] * (1 + cfg.slippage_pct)
+
             atr = row.get("ATR", exec_price * 0.01)
+            if pd.isna(atr):
+                atr = exec_price * 0.01
             stop = signal.stop_price if signal.stop_price else stop_from_atr(exec_price, atr, cfg)
-            shares = position_size(account.current_value, exec_price, stop, cfg)
+
+            total_account = cash  # only cash available (one position at a time)
+            shares = position_size(total_account, exec_price, stop, cfg)
             if shares <= 0:
                 continue
             cost = exec_price * shares
-            if cost > account.current_value:
-                shares = int(account.current_value / exec_price)
+            if cost > cash:
+                shares = int(cash / exec_price)
             if shares <= 0:
                 continue
+
+            cash -= exec_price * shares
             position = Trade(
                 entry_date=str(next_date.date()),
                 entry_price=exec_price,
@@ -182,31 +192,35 @@ def run_backtest(
                 continue
             next_date, next_row = rows[i + 1]
             exec_price = next_row["Open"] * (1 - cfg.slippage_pct)
+            pnl = (exec_price - position.entry_price) * position.shares
+            cash += exec_price * position.shares
             position.exit_date = str(next_date.date())
             position.exit_price = exec_price
             position.exit_reason = "signal"
-            position.pnl = (exec_price - position.entry_price) * position.shares
+            position.pnl = pnl
             trades.append(position)
-            account.update(account.current_value + position.pnl)
             position = None
             peak_price_in_trade = 0.0
 
-    # Force-close any open position at end
+    # Force-close open position at end of data
     if position is not None and rows:
         last_date, last_row = rows[-1]
         exec_price = last_row["Close"]
+        pnl = (exec_price - position.entry_price) * position.shares
+        cash += exec_price * position.shares
         position.exit_date = str(last_date.date())
         position.exit_price = exec_price
         position.exit_reason = "end-of-data"
-        position.pnl = (exec_price - position.entry_price) * position.shares
+        position.pnl = pnl
         trades.append(position)
-        account.update(account.current_value + position.pnl)
+        position = None
 
+    final_value = cash
     equity_series = pd.Series(equity)
 
     return BacktestResult(
         trades=trades,
         equity_curve=equity_series,
-        final_value=account.current_value,
+        final_value=final_value,
         initial_value=initial_capital,
     )

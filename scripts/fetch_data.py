@@ -15,7 +15,7 @@ if __name__ == "__main__":
     # Full history for backtesting (in-sample + out-of-sample split)
     df = fetch_ohlcv("SPY", start="2010-01-01", end="2024-12-31")
     print(f"\nDownloaded {len(df)} daily bars")
-    print(f"Date range: {df.index[0].date()} → {df.index[-1].date()}")
+    print(f"Date range: {df.index[0].date()} to {df.index[-1].date()}")
     print(f"\nFirst 5 rows:")
     print(df.head())
     print(f"\nBasic stats:")

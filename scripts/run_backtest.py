@@ -65,16 +65,17 @@ def run():
     df_in = df[df.index <= IN_SAMPLE_END]
     df_out = df[df.index >= OUT_SAMPLE_START]
 
-    strategies = {
-        "TrendWithProtection": TrendWithProtection(),
-        "RSIMeanReversion": RSIMeanReversion(),
-    }
+    strategy_classes = [
+        ("TrendWithProtection", TrendWithProtection),
+        ("RSIMeanReversion", RSIMeanReversion),
+    ]
 
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    fig.suptitle("Strategy Comparison — SPY", fontsize=14)
+    fig.suptitle("Strategy Comparison -- SPY", fontsize=14)
 
-    for col, (name, strategy) in enumerate(strategies.items()):
-        for row_idx, (label, data) in enumerate([("In-sample 2010–2019", df_in), ("Out-of-sample 2020–2024", df_out)]):
+    for col, (name, cls) in enumerate(strategy_classes):
+        for row_idx, (label, data) in enumerate([("In-sample 2010-2019", df_in), ("Out-of-sample 2020-2024", df_out)]):
+            strategy = cls()  # fresh instance each run — no stale state
             result = run_backtest(data, strategy, initial_capital=INITIAL_CAPITAL)
             bah = buy_and_hold_equity(data, INITIAL_CAPITAL)
 
@@ -90,13 +91,6 @@ def run():
             ax.set_ylabel("Portfolio Value ($)")
             ax.legend(fontsize=8)
             ax.grid(True, alpha=0.3)
-
-            # Reset strategy state between runs
-            strategy.__init__(**{
-                k: getattr(strategy, k)
-                for k in strategy.__init__.__code__.co_varnames[1:strategy.__init__.__code__.co_argcount]
-                if hasattr(strategy, k)
-            })
 
     plt.tight_layout()
     out_path = OUTPUT_DIR / "equity_curves.png"
