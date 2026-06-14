@@ -238,8 +238,18 @@ def run():
         for name, result in results.items():
             if name.startswith("_"):
                 continue
+            n_trades = len(result.trades)
+            lbl = f"{name} ({result.total_return:+.0%}, {n_trades}T)"
             result.equity_curve.plot(ax=ax, color=COLORS[name], linewidth=1.0,
-                                     label=name, alpha=0.9)
+                                     label=lbl, alpha=0.9)
+            # Flat $10k line = strategy correctly avoided ALL trades in this regime
+            if n_trades == 0:
+                mid_x = df_sc.index[len(df_sc) // 2]
+                ax.annotate(
+                    f"{name}\n0 trades\n(in cash — correct)",
+                    xy=(mid_x, INITIAL_CAPITAL * 1.005),
+                    fontsize=6, color=COLORS[name], ha="center", va="bottom",
+                )
 
         spy_dd = spy_max_drawdown(df_sc)
         ax.set_title(f"{label}\nSPY max drawdown: {spy_dd:.1%}", fontsize=9)

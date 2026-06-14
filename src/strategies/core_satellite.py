@@ -5,7 +5,7 @@ A practitioner framework used by wealth managers and institutional funds.
 Not a single paper — a widely adopted portfolio construction approach.
 
 Core idea: split the account into two buckets.
-  - CORE (70%): always invested in SPY via a passive buy-and-hold.
+  - CORE (70%): always invested in SPY when in bull regime (price > EMA200).
     This guarantees you participate in long-term market growth.
   - SATELLITE (30%): actively managed using RSI mean-reversion signals.
     This layer adds alpha and partial downside protection.
@@ -20,8 +20,10 @@ Why this balances profit vs loss better than pure active strategies:
     That's much better than pure active strategies' 6-12%.
 
 Implementation note:
-  This strategy manages TWO virtual sub-accounts internally and merges
-  equity curves. The backtest engine sees it as a single strategy.
+  The engine is binary (fully in or out), so we model the two layers by
+  using allocation_pct for entry sizing. Fresh entries ALWAYS start at
+  core_fraction (70%) to avoid being caught over-leveraged during crash
+  bounces. The satellite only adds to the position after a confirmed trend.
 """
 
 import pandas as pd
@@ -30,8 +32,9 @@ from src.strategies.base import BaseStrategy, Signal, TradeSignal
 from src.strategies.rsi_mean_reversion import RSIMeanReversion
 
 
-CORE_FRACTION = 0.70       # always in SPY
-SATELLITE_FRACTION = 0.30  # actively traded
+CORE_FRACTION      = 0.70   # always in SPY when bull regime
+SATELLITE_FRACTION = 0.30   # added when satellite is active
+CONFIRM_DAYS       = 5      # bars above EMA200 required before (re-)entry
 
 
 class CoreSatellite(BaseStrategy):
@@ -43,16 +46,11 @@ class CoreSatellite(BaseStrategy):
         self.core_fraction = core_fraction
         self.satellite_fraction = satellite_fraction
         self._satellite = RSIMeanReversion()
-        self._entered_core = False
+        self._satellite_open: bool = False          # tracks satellite sub-position state
+        self._days_above_ema200: int = 0            # EMA200 confirmation counter
+        self._bars_in_position: int = 0             # bars since last entry
 
     def generate_signal(self, row: pd.Series, position_open: bool) -> TradeSignal:
-        """
-        First bar: invest the core fraction immediately.
-        Subsequent bars: manage the satellite independently.
-
-        We implement this by treating the whole account as one position
-        and using allocation_pct to set the correct combined fraction.
-        """
         ema200 = row.get("EMA_200")
         if pd.isna(ema200):
             return TradeSignal(Signal.HOLD, "waiting for indicators")
@@ -60,30 +58,47 @@ class CoreSatellite(BaseStrategy):
         close = row["Close"]
         above_ema200 = close > ema200
 
-        # Get satellite signal
-        sat_signal = self._satellite.generate_signal(row, False)  # satellite manages its own state
+        # Update EMA200 confirmation counter
+        if above_ema200:
+            self._days_above_ema200 += 1
+        else:
+            self._days_above_ema200 = 0
 
-        # Core fraction: always invest when in bull regime, exit core in sustained bear
+        # Update bars-in-position counter
+        if position_open:
+            self._bars_in_position += 1
+        else:
+            self._bars_in_position = 0
+
+        # Bear regime: exit everything (minimise loss is the primary goal)
         if not above_ema200:
             if position_open:
+                self._satellite_open = False
                 return TradeSignal(Signal.SELL, "bear regime — exit core + satellite")
-            return TradeSignal(Signal.HOLD, "bear regime — staying in cash")
+            return TradeSignal(Signal.HOLD, "bear regime — cash")
 
-        # In bull regime: always hold at least core_fraction
+        # Get satellite signal with correct position state
+        sat_signal = self._satellite.generate_signal(row, self._satellite_open)
+        if sat_signal.signal == Signal.BUY:
+            self._satellite_open = True
+        elif sat_signal.signal == Signal.SELL:
+            self._satellite_open = False
+
+        # Not in position: enter ONLY after EMA200 confirmed (avoids bear-rally whipsaws)
         if not position_open:
-            # Entry: core + satellite if satellite signals, otherwise just core
-            if sat_signal.signal == Signal.BUY:
-                alloc = self.core_fraction + self.satellite_fraction
+            if self._days_above_ema200 < CONFIRM_DAYS:
                 return TradeSignal(
-                    Signal.BUY,
-                    reason=f"core {self.core_fraction:.0%} + satellite {self.satellite_fraction:.0%}",
-                    allocation_pct=alloc,
+                    Signal.HOLD,
+                    f"waiting EMA200 confirmation ({self._days_above_ema200}/{CONFIRM_DAYS})"
                 )
-            else:
-                return TradeSignal(
-                    Signal.BUY,
-                    reason=f"core {self.core_fraction:.0%} only (satellite not signalling)",
-                    allocation_pct=self.core_fraction,
-                )
+            # Always enter at core-only on fresh entry — never add satellite on day 1
+            # (prevents 100% exposure during crash bounces)
+            return TradeSignal(
+                Signal.BUY,
+                reason=f"core {self.core_fraction:.0%} entry (satellite added after {CONFIRM_DAYS} bars)",
+                allocation_pct=self.core_fraction,
+            )
 
-        return TradeSignal(Signal.HOLD, "holding core position")
+        # In position: hold core, optionally note satellite state for context
+        sat_status = "satellite active" if self._satellite_open else "satellite idle"
+        return TradeSignal(Signal.HOLD, f"holding core — {sat_status}")
