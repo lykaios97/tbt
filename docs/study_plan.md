@@ -174,6 +174,31 @@ After all five experiments, write one paragraph (in a comment at the top of `run
 
 ---
 
+## Phase 5b — Advanced Strategies (optional, do before Phase 6)
+**Goal: Understand more sophisticated strategy designs and their trade-offs**
+
+These documents stand alone — you can read them in any order after Phase 4.
+Each one covers a single strategy or concept in depth, with code reading guides
+pointing to the implementation files.
+
+| File | Strategy | Primary goal |
+|---|---|---|
+| [docs/07_regime_detection.md](07_regime_detection.md) | RegimeSwitcher — routes to different sub-strategies based on market regime | Minimise losses across all conditions |
+| [docs/08_dual_momentum.md](08_dual_momentum.md) | Dual Momentum — monthly rotation between SPY, EFA, and AGG based on 12-month momentum | Maximise return while exiting crashes |
+| [docs/09_adaptive_momentum.md](09_adaptive_momentum.md) | AdaptiveMomentum — three independent exit layers (vol crisis, EMA200 break, momentum) with vol-targeted sizing | Best overall balance of crash protection and bull-market participation |
+
+**Key comparison to make:** run both strategies across the same six scenarios
+(scripts/regime_test.py and scripts/dual_momentum_test.py) and compare:
+- Which performs better in crashes?
+- Which captures more of the 2013–2019 bull run?
+- Which has fewer trades per year?
+- Which is easier to understand and verify?
+
+The right answer depends on whether your priority is loss minimisation
+(RegimeSwitcher) or return maximisation (Dual Momentum).
+
+---
+
 ## Phase 6 — Paper Trading
 **Week 6+ | Goal: Bridge from backtest to real-time simulation**
 
@@ -257,7 +282,16 @@ The momentum paper. Stocks that performed well over the past 3–12 months tend 
 
 Extends momentum to a time-series question: is a *single* asset trending up or down? (As opposed to: which stocks beat others?) This is directly relevant to trading SPY as a standalone instrument. Tests across 58 markets and multiple asset classes. One of the most practically useful papers on this list.
 
-**10. "A Century of Evidence on Trend-Following Investing" — Hurst, Ooi & Pedersen (2017)**
+**10. "Optimal Momentum: A Global Cross Asset Approach" — Gary Antonacci (2012)**
+> Available free at optimalmomentum.com
+
+The original Dual Momentum paper. Tests relative momentum (best-performing asset)
+combined with absolute momentum (filter out assets with negative returns) across
+four decades and three asset classes. The system that `docs/08_dual_momentum.md`
+and `src/strategies/dual_momentum.py` implement. Read this directly alongside the
+implementation — each line of code maps to a paragraph in the paper.
+
+**11. "A Century of Evidence on Trend-Following Investing" — Hurst, Ooi & Pedersen (2017)**
 > AQR Capital white paper. Free at aqr.com.
 
 Tests trend-following across 67 markets over 100+ years. Written by practitioners for practitioners — readable without a PhD. Shows the core idea behind TrendWithProtection has worked across a very long history, but also shows when and why it fails (crowding, regime changes, transaction costs). Essential reading before going live.
@@ -295,9 +329,10 @@ Strategy evidence (read during Phase 4):
   7. Brock et al. (1992) — Moving average evidence
   8. Jegadeesh & Titman (1993) — Momentum
   9. Moskowitz et al. (2012) — Time series momentum
- 10. Hurst et al. (2017) — Century of trend-following
+ 10. Antonacci (2012) — Dual momentum (read alongside docs/08_dual_momentum.md)
+ 11. Hurst et al. (2017) — Century of trend-following
 
 Before going live (Phase 6):
- 11. Kahneman & Tversky (1979) — Prospect theory
- 12. Kahneman (1973) — Illusion of validity
+ 12. Kahneman & Tversky (1979) — Prospect theory
+ 13. Kahneman (1973) — Illusion of validity
 ```

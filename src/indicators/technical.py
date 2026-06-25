@@ -103,6 +103,53 @@ def add_volume_sma(df: pd.DataFrame, period: int = 20) -> pd.DataFrame:
     return df
 
 
+def add_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
+    """
+    Average Directional Index (Wilder, 1978).
+
+    Measures trend STRENGTH, not direction.
+      ADX < 20  → no clear trend (sideways / ranging)
+      ADX 20-25 → weak trend forming
+      ADX > 25  → strong, established trend
+
+    Also adds DI_plus (buying pressure) and DI_minus (selling pressure).
+    When DI_plus > DI_minus the trend is up; when DI_minus > DI_plus it is down.
+    """
+    df = df.copy()
+    high   = df["High"]
+    low    = df["Low"]
+    close  = df["Close"]
+
+    # True Range
+    prev_close = close.shift(1)
+    tr = pd.concat([
+        high - low,
+        (high - prev_close).abs(),
+        (low  - prev_close).abs(),
+    ], axis=1).max(axis=1)
+
+    # Directional movement
+    up   = high - high.shift(1)
+    down = low.shift(1) - low
+    dm_plus  = np.where((up > down) & (up > 0), up, 0.0)
+    dm_minus = np.where((down > up) & (down > 0), down, 0.0)
+
+    # Wilder smoothing (equivalent to EMA with com = period-1)
+    def wilder(series, n):
+        return pd.Series(series).ewm(com=n - 1, min_periods=n).mean()
+
+    atr_w   = wilder(tr,       period)
+    di_plus  = 100 * wilder(dm_plus,  period) / atr_w
+    di_minus = 100 * wilder(dm_minus, period) / atr_w
+
+    dx = 100 * (di_plus - di_minus).abs() / (di_plus + di_minus).replace(0, np.nan)
+
+    df["ADX"]      = wilder(dx, period)
+    df["DI_plus"]  = di_plus
+    df["DI_minus"] = di_minus
+    return df
+
+
 def add_all_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """Add the full set of indicators used by our strategies."""
     df = add_ema(df, 20)
@@ -114,4 +161,5 @@ def add_all_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = add_bollinger_bands(df)
     df = add_atr(df)
     df = add_volume_sma(df, 20)
+    df = add_adx(df)
     return df
