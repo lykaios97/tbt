@@ -1,13 +1,20 @@
 """
 Simple event-driven backtesting engine.
+简单的事件驱动回测引擎。
 
 Simulates trading one bar at a time on daily data.
+在日线数据上逐根K线模拟交易。
 Handles: position opening/closing, stop-losses, trailing stops, slippage.
+处理内容：开仓/平仓、止损、移动止损、滑点。
 
 Key design:
+核心设计原则：
   - Tracks cash and position value SEPARATELY to avoid double-counting gains.
+  - 分别跟踪现金和持仓市值，避免重复计算收益。
   - Uses next-bar open for fills to prevent look-ahead bias.
+  - 使用下一根K线的开盘价成交，防止未来数据偏差。
   - Stop-loss is tested against the bar's Low (worst-case intraday fill).
+  - 以当根K线的最低价检验止损（盘中最不利成交情形）。
 """
 
 from dataclasses import dataclass, field
@@ -80,14 +87,16 @@ class BacktestResult:
 
     @property
     def calmar_ratio(self) -> float:
-        """Annualised return / max drawdown. Higher = better risk-adjusted return."""
+        """Annualised return / max drawdown. Higher = better risk-adjusted return.
+        年化收益率 / 最大回撤。数值越高代表风险调整后收益越好。"""
         if self.max_drawdown == 0:
             return float("inf")
         return self.annualised_return / self.max_drawdown
 
     @property
     def max_consecutive_losses(self) -> int:
-        """Longest losing streak — key loss metric."""
+        """Longest losing streak — key loss metric.
+        最长连续亏损笔数——核心亏损指标。"""
         max_streak = streak = 0
         for t in self.trades:
             if t.pnl <= 0:
@@ -99,14 +108,16 @@ class BacktestResult:
 
     @property
     def worst_trade_pct(self) -> float:
-        """Worst single trade as a % loss."""
+        """Worst single trade as a % loss.
+        单笔最大亏损百分比。"""
         if not self.trades:
             return 0.0
         return min(t.pnl_pct for t in self.trades)
 
     @property
     def avg_loss(self) -> float:
-        """Average dollar loss per losing trade."""
+        """Average dollar loss per losing trade.
+        每笔亏损交易的平均亏损金额（美元）。"""
         losses = [t.pnl for t in self.trades if t.pnl < 0]
         return sum(losses) / len(losses) if losses else 0.0
 
@@ -117,7 +128,8 @@ class BacktestResult:
 
     @property
     def recovery_days(self) -> int:
-        """Longest number of consecutive days spent below a previous equity peak."""
+        """Longest number of consecutive days spent below a previous equity peak.
+        账户净值持续处于历史峰值以下的最长连续天数。"""
         if self.equity_curve.empty:
             return 0
         peak = self.equity_curve.cummax()
@@ -133,7 +145,8 @@ class BacktestResult:
 
     @property
     def time_in_market_pct(self) -> float:
-        """Fraction of bars we held a position (vs sitting in cash)."""
+        """Fraction of bars we held a position (vs sitting in cash).
+        持有仓位的时间占总交易时间的比例（相对于空仓状态）。"""
         if not self.trades or self.equity_curve.empty:
             return 0.0
         n_total = len(self.equity_curve)
@@ -175,12 +188,15 @@ def run_backtest(
 ) -> BacktestResult:
     """
     Run strategy on df and return a BacktestResult.
+    在df上运行策略并返回回测结果对象。
 
     df must already contain all indicator columns (use add_all_indicators).
+    df必须已包含所有指标列（使用add_all_indicators生成）。
     """
     cfg = config or RiskConfig()
 
     # Track cash and position separately to avoid mark-to-market double-counting
+    # 分别跟踪现金和持仓，避免按市值计算时重复计算
     cash = initial_capital
     position: Optional[Trade] = None
     peak_price_in_trade: float = 0.0
@@ -195,10 +211,12 @@ def run_backtest(
         low = row["Low"]
 
         # --- Mark-to-market ---
+        # --- 按市值计算当前持仓价值 ---
         position_value = (close * position.shares) if position is not None else 0.0
         account_value = cash + position_value
 
         # --- Stop-loss and trailing-stop checks (before signal) ---
+        # --- 在处理信号前检查止损和移动止损条件 ---
         if position is not None:
             if close > peak_price_in_trade:
                 peak_price_in_trade = close
@@ -208,6 +226,7 @@ def run_backtest(
                 trailing_stop = peak_price_in_trade * (1 - trailing_stop_pct)
 
             effective_stop = position.stop_price  # may be None for allocation-based strategies
+            # 对于按比例分配的策略，此值可能为None
             if trailing_stop and (effective_stop is None or trailing_stop > effective_stop):
                 effective_stop = trailing_stop
 
@@ -228,17 +247,21 @@ def run_backtest(
                 account_value = cash
 
         # Record equity AFTER stops
+        # 在处理止损后记录账户净值
         equity[date] = cash + (close * position.shares if position else 0)
 
         # --- Circuit breakers ---
+        # --- 熔断机制检查 ---
         drawdown = (max(equity.values()) - equity[date]) / max(equity.values()) if equity else 0.0
         if drawdown >= cfg.max_drawdown:
             continue
 
         # --- Strategy signal ---
+        # --- 获取策略信号 ---
         signal = strategy.generate_signal(row, position is not None)
 
         # --- Execute on next bar's open ---
+        # --- 在下一根K线开盘价执行交易 ---
         if signal.signal == Signal.BUY and position is None:
             if i + 1 >= len(rows):
                 continue
@@ -251,8 +274,10 @@ def run_backtest(
 
             if signal.allocation_pct is not None:
                 # Allocation-based sizing: invest a fixed fraction of account
+                # 按比例分配仓位：将账户资金的固定比例投入
                 shares = int(cash * signal.allocation_pct / exec_price)
                 stop = signal.stop_price  # may be None — strategy relies on SELL signal
+                # 可能为None——策略依靠卖出信号来平仓
             else:
                 stop = signal.stop_price if signal.stop_price else stop_from_atr(exec_price, atr, cfg)
                 shares = position_size(cash, exec_price, stop, cfg)
@@ -291,6 +316,7 @@ def run_backtest(
             peak_price_in_trade = 0.0
 
     # Force-close open position at end of data
+    # 在数据结束时强制平掉所有未平仓位
     if position is not None and rows:
         last_date, last_row = rows[-1]
         exec_price = last_row["Close"]

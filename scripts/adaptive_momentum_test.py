@@ -1,13 +1,21 @@
 """
 Adaptive Momentum strategy — cross-scenario comparison.
+自适应动量策略——跨情景比较。
 
 Compares AdaptiveMomentum against RegimeSwitcher, VolatilityScaled, and
 Buy & Hold across all six historical test scenarios.
+将AdaptiveMomentum与RegimeSwitcher、VolatilityScaled以及买入并持有策略
+在全部六个历史测试情景中进行比较。
 
 Shows:
   - In/out timeline strip below each equity curve
   - Layer that triggered each exit (vol crisis / EMA200 / momentum)
   - Console table of returns, drawdowns, and trade counts
+
+展示：
+  - 每条权益曲线下方的持仓/空仓时间轴色带
+  - 触发每次出场的条件层（波动危机 / EMA200 / 动量）
+  - 包含收益率、回撤及交易次数的控制台表格
 
 Run: python scripts/adaptive_momentum_test.py
 Output: data/processed/adaptive_momentum.png
@@ -48,7 +56,9 @@ SCENARIOS = [
 ]
 
 IN_COLOR  = "#66BB6A"   # green  — strategy in market
+# 绿色——策略持仓中
 OUT_COLOR = "#EF5350"   # red    — strategy in cash
+# 红色——策略空仓中
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -60,7 +70,10 @@ def bah(df: pd.DataFrame) -> tuple[pd.Series, float]:
 
 
 def position_series(result) -> pd.Series:
-    """Return a boolean series: True when strategy held a position."""
+    """Return a boolean series: True when strategy held a position.
+
+    返回布尔类型Series：策略持仓时为True。
+    """
     if not result.trades:
         return pd.Series(False, index=result.equity_curve.index)
     mask = pd.Series(False, index=result.equity_curve.index)
@@ -118,6 +131,7 @@ def run():
         ax = fig.add_subplot(gs[idx // 2, idx % 2])
 
         # In/out strip for AdaptiveMomentum
+        # 为AdaptiveMomentum绘制持仓/空仓色带
         in_pos = position_series(am)
         for i in range(len(df_sc) - 1):
             date_a = df_sc.index[i]
@@ -143,6 +157,7 @@ def run():
         ax.grid(True, alpha=0.20)
 
     # Legend for strips
+    # 色带图例
     patches = [
         mpatches.Patch(color=IN_COLOR,  label="AdaptiveMomentum: in market"),
         mpatches.Patch(color=OUT_COLOR, label="AdaptiveMomentum: in cash"),

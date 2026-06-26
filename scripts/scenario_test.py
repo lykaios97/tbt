@@ -1,9 +1,12 @@
 """
 Scenario testing across 6 distinct market conditions.
+跨6种不同市场环境的情景测试。
 
 Tests each strategy against: crashes, bull runs, sideways markets, and
 volatile recoveries. Metrics are ordered loss-first, profit-second —
 matching the project's core objective.
+对每种策略在以下市场环境中进行测试：暴跌、牛市、横盘及震荡反弹。
+指标按"先损失、后收益"的顺序排列，与项目核心目标保持一致。
 
 Run: python scripts/scenario_test.py
 
@@ -11,6 +14,11 @@ Output:
   - Console table for each scenario (loss metrics highlighted)
   - Multi-panel equity curve chart: data/processed/scenarios.png
   - Summary rankings table at the end
+
+输出：
+  - 每个情景的控制台表格（损失指标高亮显示）
+  - 多面板权益曲线图：data/processed/scenarios.png
+  - 末尾的汇总排名表
 """
 
 import sys
@@ -39,6 +47,8 @@ INITIAL_CAPITAL = 10_000.0
 # Each scenario is: (start, end, label, description, expected_spy_move)
 # We load full data from 1999 and slice — this ensures EMA200 has enough
 # warmup bars even for early scenarios.
+# 每个情景格式为：(开始日期, 结束日期, 标签, 描述, 预期SPY涨跌幅)
+# 从1999年加载完整数据再切片——确保即使是早期情景EMA200也有足够的预热K线。
 
 SCENARIOS = {
     "dot_com_crash": (
@@ -81,9 +91,13 @@ STRATEGIES = {
 
 COLORS = {
     "Buy & Hold": "#E57373",       # muted red
+    # 哑红色
     "EMA200Regime": "#42A5F5",     # blue
+    # 蓝色
     "TrendWithProtection": "#66BB6A",  # green
+    # 绿色
     "RSIMeanReversion": "#FFA726",  # orange
+    # 橙色
 }
 
 
@@ -126,6 +140,7 @@ def print_scenario_table(
     print(f"  {'-'*22} {'-'*7} {'-'*9} {'-'*6} {'-'*11} {'-'*8} {'-'*7} {'-'*8}")
 
     # Buy-and-hold row
+    # 买入并持有基准行
     print(
         f"  {'Buy & Hold':<22} {bah_dd:>7.1%} {'N/A':>9} {'N/A':>6} "
         f"{'N/A':>11} {bah_return:>+8.1%} {'N/A':>7} {'---':>8}"
@@ -141,6 +156,7 @@ def print_scenario_table(
         worst = f"{result.worst_trade_pct:.1%}" if result.trades else "-"
 
         # Flag if strategy loses more than B&H (bad) or much less (good)
+        # 标记：若策略亏损超过买持（不好），或远低于买持（优秀）
         flag = ""
         if result.max_drawdown > bah_dd * 1.1:
             flag = " (!)"
@@ -156,7 +172,10 @@ def print_scenario_table(
 
 
 def print_summary_rankings(all_results: dict):
-    """Print a final table ranking strategies by max drawdown across all scenarios."""
+    """Print a final table ranking strategies by max drawdown across all scenarios.
+
+    打印按所有情景最大回撤排名的汇总表格。
+    """
     print()
     print("=" * 78)
     print("  SUMMARY — Average metrics across all scenarios (loss-first order)")
@@ -198,6 +217,7 @@ def print_summary_rankings(all_results: dict):
 def load_full_data():
     df = load_cached("SPY", interval="1d")
     # Need data back to 1999 for dot-com scenario
+    # 点com情景需要追溯到1999年的历史数据
     if df is None or df.index[0].year > 1999:
         print("Downloading full SPY history from 1999...")
         df = fetch_ohlcv("SPY", start="1999-01-01", end="2024-12-31", force_refresh=False)
@@ -232,6 +252,7 @@ def run():
         print_scenario_table(label, description, df_sc, results)
 
         # Plot
+        # 绘图
         ax = fig.add_subplot(gs[idx // 2, idx % 2])
         bah_curve.plot(ax=ax, color=COLORS["Buy & Hold"], linewidth=1.2,
                        linestyle="--", label="Buy & Hold", alpha=0.8)
@@ -243,6 +264,7 @@ def run():
             result.equity_curve.plot(ax=ax, color=COLORS[name], linewidth=1.0,
                                      label=lbl, alpha=0.9)
             # Flat $10k line = strategy correctly avoided ALL trades in this regime
+            # 平坦的$10k曲线说明策略在此市场环境中正确地回避了所有交易
             if n_trades == 0:
                 mid_x = df_sc.index[len(df_sc) // 2]
                 ax.annotate(

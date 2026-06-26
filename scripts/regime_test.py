@@ -1,10 +1,16 @@
 """
 Regime-switching strategy test across all 6 market scenarios.
+跨全部6个市场情景的趋势切换策略测试。
 
 Shows:
   - Which regime was active on each bar (regime timeline strip below each chart)
   - RegimeSwitcher equity curve vs Buy & Hold and the best individual strategy
   - Console table with regime breakdown and performance
+
+展示：
+  - 每根K线对应的活跃市场趋势（图表下方的趋势时间轴色带）
+  - RegimeSwitcher权益曲线与买入并持有及最优单一策略的对比
+  - 带有趋势分布和绩效数据的控制台表格
 
 Run: python scripts/regime_test.py
 Output: data/processed/regime_switching.png
@@ -46,6 +52,7 @@ SCENARIOS = [
 ]
 
 # Best individual strategy per scenario (from balanced_strategies.py results)
+# 每个情景表现最优的单一策略（来自balanced_strategies.py的回测结果）
 BEST_INDIVIDUAL: dict[str, tuple[str, type]] = {
     "dot_com":  ("AbsoluteMomentum", AbsoluteMomentum),
     "gfc":      ("AbsoluteMomentum", AbsoluteMomentum),
@@ -57,9 +64,13 @@ BEST_INDIVIDUAL: dict[str, tuple[str, type]] = {
 
 REGIME_COLORS = {
     Regime.BULL:     "#66BB6A",   # green
+    # 绿色
     Regime.SIDEWAYS: "#FFA726",   # amber
+    # 琥珀色
     Regime.BEAR:     "#EF5350",   # red
+    # 红色
     Regime.HIGH_VOL: "#AB47BC",   # purple
+    # 紫色
 }
 
 
@@ -77,7 +88,10 @@ def spy_maxdd(df: pd.DataFrame) -> float:
 
 
 def compute_regime_series(df: pd.DataFrame) -> pd.Series:
-    """Run the detector over df and return a Series of Regime values."""
+    """Run the detector over df and return a Series of Regime values.
+
+    对df运行趋势检测器并返回包含趋势枚举值的Series。
+    """
     det  = RegimeDetector()
     regs = {}
     for date, row in df.iterrows():
@@ -118,11 +132,13 @@ def run():
         breakdown  = regime_breakdown(reg_series)
 
         # Run RegimeSwitcher
+        # 运行趋势切换策略
         rs   = run_backtest(df_sc, RegimeSwitcher(), initial_capital=INITIAL, config=CFG)
         rs_n = len(rs.trades)
         rs_vs = rs.total_return - bah_ret
 
         # Run best individual for this scenario
+        # 运行该情景下表现最优的单一策略
         best_name, best_cls = BEST_INDIVIDUAL[sc_key]
         bi = run_backtest(df_sc, best_cls(), initial_capital=INITIAL, config=CFG)
 
@@ -131,6 +147,7 @@ def run():
         print(f"  {'':<28} {'Buy & Hold':<22} {'—':>6} {'—':>7} {bah_ret:>+8.1%} {'0.0%':>8}")
 
         # Regime breakdown
+        # 趋势分布统计
         bd_str = "  " + "  ".join(
             f"{r.value}={pct:.0%}" for r, pct in breakdown.items() if pct > 0.01
         )
@@ -141,6 +158,7 @@ def run():
         ax = fig.add_subplot(gs[idx // 2, idx % 2])
 
         # Regime colour strip along x-axis
+        # 沿x轴绘制趋势颜色色带
         for i in range(len(df_sc) - 1):
             date_a = df_sc.index[i]
             date_b = df_sc.index[i + 1]
@@ -167,6 +185,7 @@ def run():
         ax.grid(True, alpha=0.20)
 
     # Legend for regime colours
+    # 趋势颜色图例
     patches = [mpatches.Patch(color=c, label=r.value.title())
                for r, c in REGIME_COLORS.items()]
     fig.legend(handles=patches, loc="lower center", ncol=4, fontsize=9,

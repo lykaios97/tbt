@@ -1,11 +1,16 @@
 """
 Run backtests for both strategies and compare results.
+对两种策略进行回测并比较结果。
 
 Run: python scripts/run_backtest.py
 
 Output:
   - Console summary (metrics for both strategies + buy-and-hold benchmark)
   - Equity curve chart saved to data/processed/equity_curves.png
+
+输出：
+  - 控制台摘要（两种策略的指标 + 买入并持有基准）
+  - 权益曲线图保存至data/processed/equity_curves.png
 """
 
 import sys
@@ -39,7 +44,10 @@ def load_data():
 
 
 def buy_and_hold_equity(df: pd.DataFrame, capital: float) -> pd.Series:
-    """Benchmark: buy on first day, hold until last day."""
+    """Benchmark: buy on first day, hold until last day.
+
+    基准策略：第一天买入，持有至最后一天。
+    """
     shares = capital / df["Close"].iloc[0]
     return df["Close"] * shares
 
@@ -52,6 +60,7 @@ def print_trade_table(trades, label: str):
     print(f"  {'Date':>12}  {'Entry':>8}  {'Exit':>8}  {'Shares':>6}  {'P&L':>9}  {'Reason'}")
     print(f"  {'-'*12}  {'-'*8}  {'-'*8}  {'-'*6}  {'-'*9}  {'-'*20}")
     for t in trades[-10:]:  # show last 10 trades
+        # 显示最近10笔交易记录
         print(f"  {t.entry_date:>12}  {t.entry_price:>8.2f}  {t.exit_price:>8.2f}  {t.shares:>6}  {t.pnl:>+9.2f}  {t.exit_reason}")
     if len(trades) > 10:
         print(f"  ... ({len(trades) - 10} earlier trades)")
@@ -62,6 +71,7 @@ def run():
     df = load_data()
 
     # Split: in-sample for development, out-of-sample for honest evaluation
+    # 划分数据：样本内用于策略开发，样本外用于客观评估
     df_in = df[df.index <= IN_SAMPLE_END]
     df_out = df[df.index >= OUT_SAMPLE_START]
 
@@ -76,6 +86,7 @@ def run():
     for col, (name, cls) in enumerate(strategy_classes):
         for row_idx, (label, data) in enumerate([("In-sample 2010-2019", df_in), ("Out-of-sample 2020-2024", df_out)]):
             strategy = cls()  # fresh instance each run — no stale state
+            # 每次运行创建新实例——避免残留状态
             result = run_backtest(data, strategy, initial_capital=INITIAL_CAPITAL)
             bah = buy_and_hold_equity(data, INITIAL_CAPITAL)
 

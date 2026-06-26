@@ -1,9 +1,11 @@
 """
 Visualise price, indicators, and trade entries/exits on a chart.
+可视化价格、指标以及交易入场/出场信号的图表。
 
 Run: python scripts/visualize.py
 
 This is the main tool for developing intuition about how indicators behave.
+这是培养对指标行为直觉的主要工具。
 """
 
 import sys
@@ -27,6 +29,7 @@ def plot_overview(df: pd.DataFrame, title: str = "SPY with Indicators"):
                               gridspec_kw={"height_ratios": [3, 1, 1, 1]})
 
     # --- Panel 1: Price + EMAs + Bollinger Bands ---
+    # --- 面板1：价格 + 指数移动平均线 + 布林带 ---
     ax = axes[0]
     ax.plot(df.index, df["Close"], color="black", linewidth=1, label="Close")
     ax.plot(df.index, df["EMA_20"], color="blue", linewidth=0.8, alpha=0.8, label="EMA 20")
@@ -39,11 +42,13 @@ def plot_overview(df: pd.DataFrame, title: str = "SPY with Indicators"):
     ax.grid(True, alpha=0.3)
 
     # Shade periods when EMA20 > EMA50 (uptrend)
+    # 当EMA20 > EMA50时（上升趋势），对该区间进行阴影填充
     uptrend = df["EMA_20"] > df["EMA_50"]
     ax.fill_between(df.index, df["Low"].min() * 0.98, df["High"].max() * 1.02,
                     where=uptrend, alpha=0.05, color="green")
 
     # --- Panel 2: Volume ---
+    # --- 面板2：成交量 ---
     ax2 = axes[1]
     colors = ["green" if c >= o else "red" for c, o in zip(df["Close"], df["Open"])]
     ax2.bar(df.index, df["Volume"], color=colors, alpha=0.5, width=1)
@@ -53,6 +58,7 @@ def plot_overview(df: pd.DataFrame, title: str = "SPY with Indicators"):
     ax2.grid(True, alpha=0.3)
 
     # --- Panel 3: RSI ---
+    # --- 面板3：相对强弱指数 ---
     ax3 = axes[2]
     ax3.plot(df.index, df["RSI"], color="purple", linewidth=1)
     ax3.axhline(70, color="red", linestyle="--", alpha=0.6, linewidth=0.8)
@@ -65,6 +71,7 @@ def plot_overview(df: pd.DataFrame, title: str = "SPY with Indicators"):
     ax3.grid(True, alpha=0.3)
 
     # --- Panel 4: MACD ---
+    # --- 面板4：指数平滑异同移动平均线 ---
     ax4 = axes[3]
     ax4.plot(df.index, df["MACD"], color="blue", linewidth=0.8, label="MACD")
     ax4.plot(df.index, df["MACD_signal"], color="orange", linewidth=0.8, label="Signal")
@@ -94,6 +101,7 @@ def main():
 
     df = add_all_indicators(df)
     # Show last 2 years for clarity
+    # 仅显示最近两年的数据，以便图表更清晰
     df_recent = df.tail(504)
     plot_overview(df_recent, title="SPY — Last 2 Years with Indicators")
 

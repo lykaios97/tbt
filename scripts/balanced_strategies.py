@@ -1,10 +1,14 @@
 """
 Balanced strategy comparison: AbsoluteMomentum, VolatilityScaled, CoreSatellite.
+均衡策略比较：绝对动量策略、波动率缩放策略、核心卫星策略。
 
 These three strategies invest 70-95% of capital and are designed to stay
 invested through bull markets while limiting crash damage.  A 10% circuit
 breaker (the default RiskConfig) would unfairly lock them out after a
 single bad trade.  We use 25% here, which still provides a safety net.
+这三种策略将70%-95%的资金投入市场，旨在牛市中保持持仓的同时控制回撤损失。
+默认的10%熔断阈值（RiskConfig默认值）在单次亏损后便会触发，对这类策略过于严苛。
+此处改用25%，在仍提供安全防护的前提下给予策略更多空间。
 
 Run: python scripts/balanced_strategies.py
 Output: data/processed/balanced_strategies.png
@@ -32,6 +36,7 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 INITIAL   = 10_000.0
 # Allocation-based strategies hold 70-95% of capital — 10% circuit breaker
 # is too tight (a single bad month can wipe it).  Use 25% instead.
+# 基于仓位分配的策略持有70%-95%的资金——10%熔断阈值过于严苛（一个糟糕的月份就可能触发）。改用25%。
 CFG = RiskConfig(max_drawdown=0.25)
 
 SCENARIOS = [
@@ -109,6 +114,7 @@ def run():
             )
 
             # Label on chart
+            # 在图表上标注策略名称与表现
             curve_label = f"{name} ({r.total_return:+.0%}, {n}T)"
             if n == 0:
                 curve_label += " [in cash]"
@@ -118,6 +124,7 @@ def run():
             )
 
             # Annotate zero-trade flat lines so they don't look broken
+            # 对零交易的平坦曲线进行注释，避免看起来像数据异常
             if n == 0:
                 mid_x = df_sc.index[len(df_sc) // 2]
                 ax.annotate(
