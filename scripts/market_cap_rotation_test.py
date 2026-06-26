@@ -10,6 +10,18 @@ Tests four strategies across all six historical scenarios:
 
 Run: python scripts/market_cap_rotation_test.py
 Output: data/processed/market_cap_rotation.png
+
+市值轮动、双动量与混合动量策略——跨情景测试。
+
+在六个历史情景中测试四种策略：
+
+  MarketCapRotation — 100% 持仓全球市值第一公司，每月切换
+  DualMomentum      — 每月轮动：SPY 与 EFA 比较，以 AGG 作为避险资产
+  HybridMomentum    — 牛市状态 → MCR，其余状态 → DualMomentum
+  AdaptiveMomentum  — 三层纯 SPY 防御策略（基准）
+
+运行：    python scripts/market_cap_rotation_test.py
+输出：    data/processed/market_cap_rotation.png
 """
 
 import sys
@@ -22,6 +34,7 @@ warnings.filterwarnings("ignore")
 
 import matplotlib
 matplotlib.use("Agg")   # non-interactive backend — avoids blocking
+                        # 非交互式后端 — 避免阻塞进程
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -64,11 +77,13 @@ print("\nFetching shares outstanding for market-cap universe…")
 shares = fetch_shares(UNIVERSE)
 
 # Prepare a single SPY DataFrame with indicators (for AdaptiveMomentum)
+# 准备含有技术指标的 SPY 单资产 DataFrame（供 AdaptiveMomentum 使用）
 df_spy_full = add_momentum_col(add_all_indicators(price_dict["SPY"]))
 
 
 def bah(df: pd.DataFrame) -> tuple[pd.Series, float]:
-    """Buy-and-hold equity curve and total return for a single DataFrame."""
+    """Buy-and-hold equity curve and total return for a single DataFrame.
+    计算单个 DataFrame 的买入并持有权益曲线及总回报。"""
     s = INITIAL / df["Close"].iloc[0]
     curve = df["Close"] * s
     return curve, (curve.iloc[-1] - INITIAL) / INITIAL
@@ -80,13 +95,16 @@ def spy_maxdd(df: pd.DataFrame) -> float:
 
 
 def holding_label(result, price_dict_sc: dict[str, pd.DataFrame]) -> str:
-    """Return a short description of what was held most (for chart subtitles)."""
+    """Return a short description of what was held most (for chart subtitles).
+    返回持仓最多的资产的简短描述（用于图表副标题）。"""
     if not result.trades:
         return "cash"
     # Count days in each symbol
+    # 统计每个标的的持仓天数
     counts: dict[str, int] = {}
     for t in result.trades:
         # Infer symbol from exit_reason or just list unique entry prices
+        # 从 exit_reason 推断标的，或列出唯一的建仓价格
         pass
     return f"{len(result.trades)} switches"
 
@@ -105,6 +123,10 @@ gs = gridspec.GridSpec(3, 2, figure=fig, hspace=0.65, wspace=0.30)
 # adx_required=False means BULL = EMA20 > EMA50 only (no ADX gate).
 # Crash protection is still provided by the BEAR (price < EMA200) and
 # HIGH_VOL (realised vol > 25%) overrides, which fire before BULL is checked.
+# 使用宽松检测器为 HybridMomentum 预计算市场状态序列：
+# adx_required=False 意味着牛市 = 仅 EMA20 > EMA50（无 ADX 过滤）。
+# 崩盘保护仍由 BEAR（价格 < EMA200）和
+# HIGH_VOL（实际波动率 > 25%）覆盖条件提供，这些条件在判断 BULL 前优先触发。
 print("Pre-computing daily regime series for SPY (relaxed BULL: EMA20>EMA50 only)…")
 full_regime_series = compute_regime_series(
     df_spy_full, detector=RegimeDetector(adx_required=False)
@@ -116,6 +138,7 @@ print("  " + "-" * 80)
 for idx, (sc_key, start, end, label) in enumerate(SCENARIOS):
 
     # Slice every symbol's data to the scenario window
+    # 将每个标的的数据裁剪到情景时间窗口
     price_sc: dict[str, pd.DataFrame] = {}
     for sym, df in price_dict.items():
         sl = df[(df.index >= start) & (df.index <= end)].copy()
@@ -124,16 +147,19 @@ for idx, (sc_key, start, end, label) in enumerate(SCENARIOS):
 
     if "SPY" not in price_sc:
         print(f"  SKIP {label} — no SPY data")
+        # 该情景缺少 SPY 数据，跳过
         continue
 
     df_spy_sc = price_sc["SPY"]
     bah_curve, bah_ret = bah(df_spy_sc)
 
     # Slice regime series to scenario window
+    # 将市场状态序列裁剪到情景时间窗口
     reg_sc = full_regime_series[
         (full_regime_series.index >= start) & (full_regime_series.index <= end)
     ]
     # Regime breakdown for subtitle
+    # 计算各状态占比，用于图表副标题
     from src.indicators.regime import Regime
     bd = {r: (reg_sc == r).mean() for r in Regime}
     labels = {Regime.BULL: "BULL", Regime.SIDEWAYS: "SIDE", Regime.BEAR: "BEAR", Regime.HIGH_VOL: "HVOL"}

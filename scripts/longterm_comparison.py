@@ -21,6 +21,29 @@ Strategy start dates
 
 Run:    python scripts/longterm_comparison.py
 Output: data/processed/longterm_comparison.png
+
+长期策略比较：每种策略的最完整可用历史数据。
+
+数据来源 / 代理资产
+----------------------
+SPY:   ^GSPC 指数（1927年起）与 1993 年起的 SPY ETF 拼接
+AGG:   基于 ^TNX 收益率（1962年起）合成的 10 年期国债总回报，
+       与 2003 年起的 AGG ETF 拼接
+EFA:   EFA ETF 仅从 2001 年起有数据；此前缺失 → DualMom 跳过国际腿
+Stocks: 通过 Yahoo Finance 从各股票 IPO 日期起获取
+         GE/XOM/JNJ/JPM  ≈ 1962    AAPL ≈ 1980    MSFT ≈ 1986
+         AMZN/NVDA ≈ 1997-1999     GOOGL ≈ 2004    META ≈ 2012
+
+策略起始日期
+--------------------
+  RegimeSwitcher    1928  （^GSPC 日线 + EMA200 预热）
+  DualMomentum      1963  （SPY + AGG 代理，252 根回望期从 1962 年起）
+  MarketCapRotation 1963  （GE/XOM 从 1962 年起可用）
+  HybridMomentum    1963  （结合 MCR + DualMomentum）
+  Buy & Hold SPY    1928  （^GSPC 基准）
+
+运行：    python scripts/longterm_comparison.py
+输出：    data/processed/longterm_comparison.png
 """
 
 import sys
@@ -59,16 +82,21 @@ INITIAL    = 10_000.0
 # max_drawdown=0.99 effectively disables the portfolio-level circuit-breaker
 # in engine.py (which would permanently freeze trading once it fires).
 # Individual trade stop-losses still function; the freeze is the bug.
+# max_drawdown=0.99 实际上禁用了 engine.py 中的组合级熔断机制
+# （一旦触发，该机制会永久冻结交易）。
+# 个别交易的止损仍然有效；冻结是一个已知缺陷。
 CFG_LONG   = RiskConfig(max_drawdown=0.99)
 FULL_START = "1927-01-01"
 MCR_START  = "1963-01-01"   # 1-year warmup after stocks start 1962
+                             # 股票数据从 1962 年起，预热 1 年后开始
 END        = "2026-06-01"
 
 
 # ── Data helpers ──────────────────────────────────────────────────────────────
 
 def _dl(ticker: str, start: str, end: str) -> pd.DataFrame:
-    """Download from yfinance, flatten MultiIndex, ensure DatetimeIndex."""
+    """Download from yfinance, flatten MultiIndex, ensure DatetimeIndex.
+    从 yfinance 下载数据，展开 MultiIndex，确保索引为 DatetimeIndex。"""
     raw = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=True)
     if isinstance(raw.columns, pd.MultiIndex):
         raw.columns = raw.columns.get_level_values(0)
@@ -82,6 +110,10 @@ def build_bond_proxy(start: str, end: str) -> pd.DataFrame:
     Simulate a bond total-return index from the 10Y Treasury yield (^TNX).
     Modified duration ≈ 7.5 years: dP/P ≈ −7.5 × Δyield.
     Returns an OHLCV-shaped DataFrame (O=H=L=C = total-return index).
+
+    基于 10 年期国债收益率（^TNX）模拟债券总回报指数。
+    修正久期 ≈ 7.5 年：dP/P ≈ −7.5 × Δ收益率。
+    返回 OHLCV 格式的 DataFrame（开高低收均等于总回报指数值）。
     """
     print("  Fetching ^TNX (10Y Treasury yield for bond proxy)…")
     raw = _dl("^TNX", start, end)
@@ -89,13 +121,16 @@ def build_bond_proxy(start: str, end: str) -> pd.DataFrame:
         raise RuntimeError("^TNX download failed — cannot build bond proxy")
 
     yields = raw["Close"].ffill()          # ^TNX in percent (e.g. 4.5 = 4.5%)
+                                           # ^TNX 以百分比表示（例如 4.5 表示 4.5%）
     DURATION = 7.5
     y   = yields / 100.0
     dy  = y.diff().fillna(0)
     accrual    = y / 252.0                 # daily coupon
+                                           # 每日票息收入
     daily_ret  = (accrual - DURATION * dy).clip(-0.12, 0.12)
     tr          = (1 + daily_ret).cumprod()
     tr          = tr / tr.iloc[0] * 100.0  # index base 100
+                                            # 指数基准设为 100
 
     return pd.DataFrame(
         {"Open": tr, "High": tr, "Low": tr, "Close": tr, "Volume": 0.0},
@@ -122,6 +157,10 @@ shares = fetch_shares(UNIVERSE)
 # ^GSPC traded at ~$438 in Jan 1993; SPY launched at ~$44 (1/10 scale).
 # Without scaling, the splice creates a fake -90% price drop that corrupts
 # all 252-day momentum signals and EMA calculations for ~1 year.
+# 构建长期 SPY：1993 年前使用按比例缩放的 ^GSPC，1993 年起使用 SPY
+# 1993 年 1 月 ^GSPC 约为 438 美元；SPY 以约 44 美元（1/10 比例）上市。
+# 若不缩放，拼接处会产生虚假的 -90% 价格跌幅，
+# 导致约 1 年内所有 252 日动量信号和 EMA 计算数据失真。
 spy_etf   = etf_dict["SPY"]
 spy_start = spy_etf.index[0]
 gspc_pre  = gspc_df[gspc_df.index < spy_start]
@@ -162,6 +201,7 @@ print("\nComputing indicators and regime series…")
 spy_ind = add_momentum_col(add_all_indicators(spy_full.copy()))
 
 # Relaxed BULL detector for HybridMomentum (EMA20 > EMA50 only, no ADX)
+# HybridMomentum 使用宽松的牛市检测器（仅要求 EMA20 > EMA50，无 ADX 过滤）
 regime_series = compute_regime_series(
     spy_ind, detector=RegimeDetector(adx_required=False)
 )
@@ -170,7 +210,8 @@ regime_series = compute_regime_series(
 # ── Strategy slice helper ─────────────────────────────────────────────────────
 
 def slice_from(d: dict[str, pd.DataFrame], start: str) -> dict[str, pd.DataFrame]:
-    """Keep only symbols that have >10 rows on or after `start`."""
+    """Keep only symbols that have >10 rows on or after `start`.
+    仅保留从 `start` 日期起拥有超过 10 行数据的标的。"""
     ts = pd.Timestamp(start)
     return {k: v[v.index >= ts].copy() for k, v in d.items()
             if (v.index >= ts).sum() > 10}
@@ -183,28 +224,36 @@ print("\nRunning strategies…")
 # RegimeSwitcher — single-asset on SPY/^GSPC from 1928
 # Uses CFG_LONG (max_drawdown=0.99) to avoid the engine's circuit-breaker
 # permanently freezing trades after the Great Depression's -86% drawdown.
+# RegimeSwitcher — 从 1928 年起在 SPY/^GSPC 上运行的单资产策略
+# 使用 CFG_LONG（max_drawdown=0.99）以防止引擎熔断机制
+# 在大萧条 -86% 回撤后永久冻结交易。
 print("  RegimeSwitcher (1928+)…")
 regime_start = "1928-06-01"          # ~200 bars for EMA200 warmup
+                                     # EMA200 预热约需 200 根 K 线
 spy_1928 = spy_ind[spy_ind.index >= regime_start].copy()
 rs_res = run_backtest(spy_1928, RegimeSwitcher(), initial_capital=INITIAL, config=CFG_LONG)
 
 # RegimeSwitcher from 1963 for fair comparison with MCR/Hybrid
+# 从 1963 年起运行 RegimeSwitcher，以便与 MCR/Hybrid 进行公平比较
 print("  RegimeSwitcher (1963+, fair comparison)…")
 spy_1963 = spy_ind[spy_ind.index >= MCR_START].copy()
 rs_1963_res = run_backtest(spy_1963, RegimeSwitcher(), initial_capital=INITIAL, config=CFG_LONG)
 
 # DualMomentum — multi-asset from 1963
+# DualMomentum — 从 1963 年起的多资产策略
 print("  DualMomentum (1963+)…")
 price_1963 = slice_from(price_dict_all, MCR_START)
 dm_res = run_multi_asset_backtest(price_1963, DualMomentum(), initial_capital=INITIAL)
 
 # MarketCapRotation — multi-asset from 1963
+# MarketCapRotation — 从 1963 年起的多资产策略
 print("  MarketCapRotation (1963+)…")
 mcr_res = run_multi_asset_backtest(
     price_1963, MarketCapRotation(shares), initial_capital=INITIAL
 )
 
 # HybridMomentum — multi-asset from 1963
+# HybridMomentum — 从 1963 年起的多资产策略
 print("  HybridMomentum (1963+)…")
 reg_1963 = regime_series[regime_series.index >= MCR_START]
 hyb_res = run_multi_asset_backtest(
@@ -214,6 +263,7 @@ hyb_res = run_multi_asset_backtest(
 )
 
 # Buy & Hold benchmarks
+# 买入并持有基准
 bah_1928 = INITIAL * spy_1928["Close"] / spy_1928["Close"].iloc[0]
 bah_1963 = INITIAL * price_1963["SPY"]["Close"] / price_1963["SPY"]["Close"].iloc[0]
 
@@ -323,6 +373,7 @@ for s, e, lbl in BEAR_BANDS:
     ax_dd.axvspan(s_ts, e_ts, alpha=0.08, color="#EF5350", zorder=0)
     if lbl:
         ypos = ax_main.get_ylim()[0] * 2   # just above bottom of log plot
+                                            # 对数坐标图底部稍上方的位置
         ax_main.text(
             s_ts + (e_ts - s_ts) / 2, INITIAL * 1.2, lbl,
             ha="center", va="bottom", fontsize=6.5, color="#B71C1C",
@@ -330,6 +381,7 @@ for s, e, lbl in BEAR_BANDS:
         )
 
 # Align x-axes to 1963 start for the drawdown chart
+# 将 x 轴对齐到 1963 年起始时间，用于回撤子图
 ax_dd.set_xlim(pd.Timestamp(MCR_START), pd.Timestamp(END))
 
 plt.tight_layout(rect=[0, 0, 1, 0.96])
